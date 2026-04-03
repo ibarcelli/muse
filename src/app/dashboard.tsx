@@ -124,9 +124,10 @@ export default function Dashboard() {
     setGenerating(true);
     setMessage('Generando contenido...');
     try {
-      const res = await fetch('/api/cron/create', {
+      const res = await fetch('/api/generate', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${process.env.NEXT_PUBLIC_CRON_SECRET}` },
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
       });
       const data = await res.json();
       if (data.success) {
