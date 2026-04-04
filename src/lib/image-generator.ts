@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import satori from 'satori';
 import sharp from 'sharp';
 import { BRAND, IMAGE_DIMENSIONS } from './constants';
 import { supabaseAdmin } from './supabase';
@@ -7,191 +8,331 @@ import type { Pillar } from '@/types';
 
 const { width, height } = IMAGE_DIMENSIONS;
 
-// Load and cache fonts as base64 for SVG embedding
-let _fontRegularBase64: string | null = null;
-let _fontBoldBase64: string | null = null;
+// Load fonts once and cache
+let _fontRegular: Buffer | null = null;
+let _fontBold: Buffer | null = null;
 
-function getFontBase64(weight: 'regular' | 'bold'): string {
-  if (weight === 'regular') {
-    if (!_fontRegularBase64) {
-      const fontPath = path.join(process.cwd(), 'public/fonts/CormorantGaramond-Regular.ttf');
-      _fontRegularBase64 = fs.readFileSync(fontPath).toString('base64');
-    }
-    return _fontRegularBase64;
+function getFonts() {
+  if (!_fontRegular) {
+    _fontRegular = fs.readFileSync(
+      path.join(process.cwd(), 'public/fonts/CormorantGaramond-Regular.ttf')
+    );
   }
-  if (!_fontBoldBase64) {
-    const fontPath = path.join(process.cwd(), 'public/fonts/CormorantGaramond-Bold.ttf');
-    _fontBoldBase64 = fs.readFileSync(fontPath).toString('base64');
+  if (!_fontBold) {
+    _fontBold = fs.readFileSync(
+      path.join(process.cwd(), 'public/fonts/CormorantGaramond-Bold.ttf')
+    );
   }
-  return _fontBoldBase64;
+  return [
+    { name: 'Cormorant Garamond', data: _fontRegular, weight: 400 as const, style: 'normal' as const },
+    { name: 'Cormorant Garamond', data: _fontBold, weight: 700 as const, style: 'normal' as const },
+  ];
 }
 
-function fontDefs(): string {
-  return `<defs>
-    <style>
-      @font-face {
-        font-family: 'Cormorant Garamond';
-        font-weight: 400;
-        src: url('data:font/truetype;base64,${getFontBase64('regular')}');
-      }
-      @font-face {
-        font-family: 'Cormorant Garamond';
-        font-weight: 700;
-        src: url('data:font/truetype;base64,${getFontBase64('bold')}');
-      }
-    </style>
-  </defs>`;
+const FONT_FAMILY = 'Cormorant Garamond';
+
+// Satori markup type
+type SatoriNode = {
+  type: string;
+  props: {
+    style?: Record<string, unknown>;
+    children?: string | SatoriNode | (string | SatoriNode)[];
+  };
+};
+
+function promptTemplate(text: string): SatoriNode {
+  return {
+    type: 'div',
+    props: {
+      style: {
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: BRAND.colors.background,
+        padding: '80px',
+        fontFamily: FONT_FAMILY,
+      },
+      children: [
+        {
+          type: 'div',
+          props: {
+            style: { color: BRAND.colors.goldLight, fontSize: 72, opacity: 0.4, marginBottom: 20 },
+            children: '\u201C',
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: {
+              color: BRAND.colors.gold,
+              fontSize: 42,
+              textAlign: 'center',
+              lineHeight: 1.5,
+            },
+            children: text,
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: { color: BRAND.colors.goldLight, fontSize: 72, opacity: 0.4, marginTop: 20 },
+            children: '\u201D',
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: {
+              color: BRAND.colors.gray,
+              fontSize: 20,
+              position: 'absolute',
+              bottom: 60,
+              letterSpacing: 4,
+            },
+            children: BRAND.name.toUpperCase(),
+          },
+        },
+      ],
+    },
+  };
 }
 
-const FONT = "'Cormorant Garamond', serif";
-
-function escapeXml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+function scienceTemplate(title: string, body: string): SatoriNode {
+  return {
+    type: 'div',
+    props: {
+      style: {
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: BRAND.colors.background,
+        padding: '80px',
+        fontFamily: FONT_FAMILY,
+      },
+      children: [
+        {
+          type: 'div',
+          props: {
+            style: {
+              color: BRAND.colors.gold,
+              fontSize: 48,
+              opacity: 0.6,
+              marginBottom: 40,
+            },
+            children: '\u25C6',
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: {
+              color: BRAND.colors.gold,
+              fontSize: 44,
+              fontWeight: 700,
+              textAlign: 'center',
+              lineHeight: 1.4,
+              marginBottom: 40,
+              letterSpacing: 1,
+            },
+            children: title,
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: {
+              color: BRAND.colors.white,
+              fontSize: 30,
+              textAlign: 'center',
+              lineHeight: 1.6,
+            },
+            children: body,
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: {
+              color: BRAND.colors.gray,
+              fontSize: 20,
+              position: 'absolute',
+              bottom: 60,
+              letterSpacing: 4,
+            },
+            children: BRAND.name.toUpperCase(),
+          },
+        },
+      ],
+    },
+  };
 }
 
-function wrapText(text: string, maxCharsPerLine: number): string[] {
-  const words = text.split(' ');
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    if ((current + ' ' + word).trim().length > maxCharsPerLine) {
-      if (current) lines.push(current.trim());
-      current = word;
-    } else {
-      current = current ? current + ' ' + word : word;
-    }
-  }
-  if (current) lines.push(current.trim());
-  return lines;
-}
-
-function generatePromptDelDiaSvg(promptText: string): string {
-  const lines = wrapText(promptText, 30);
-  const lineHeight = 52;
-  const totalHeight = lines.length * lineHeight;
-  const startY = (height - totalHeight) / 2;
-
-  const textLines = lines
-    .map((line, i) => {
-      const y = startY + i * lineHeight;
-      return `<text x="${width / 2}" y="${y}" text-anchor="middle" font-family="${FONT}" font-size="40" fill="${BRAND.colors.gold}" letter-spacing="1">${escapeXml(line)}</text>`;
-    })
-    .join('\n    ');
-
-  return `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-  ${fontDefs()}
-  <rect width="${width}" height="${height}" fill="${BRAND.colors.background}"/>
-
-  <!-- Decorative quotes -->
-  <text x="${width / 2}" y="${startY - 60}" text-anchor="middle" font-family="${FONT}" font-size="80" fill="${BRAND.colors.goldLight}" opacity="0.4">\u201C</text>
-
-  ${textLines}
-
-  <text x="${width / 2}" y="${startY + totalHeight + 50}" text-anchor="middle" font-family="${FONT}" font-size="80" fill="${BRAND.colors.goldLight}" opacity="0.4">\u201D</text>
-
-  <!-- Brand -->
-  <text x="${width / 2}" y="${height - 60}" text-anchor="middle" font-family="${FONT}" font-size="20" fill="${BRAND.colors.gray}" letter-spacing="3">${BRAND.name.toUpperCase()}</text>
-</svg>`;
-}
-
-function generateCienciaSvg(title: string, body: string): string {
-  const titleLines = wrapText(title, 25);
-  const bodyLines = wrapText(body, 35);
-  const titleLineHeight = 50;
-  const bodyLineHeight = 38;
-
-  const titleStartY = 280;
-  const bodyStartY = titleStartY + titleLines.length * titleLineHeight + 60;
-
-  const titleSvg = titleLines
-    .map((line, i) => `<text x="${width / 2}" y="${titleStartY + i * titleLineHeight}" text-anchor="middle" font-family="${FONT}" font-size="42" font-weight="bold" fill="${BRAND.colors.gold}" letter-spacing="1">${escapeXml(line)}</text>`)
-    .join('\n    ');
-
-  const bodySvg = bodyLines
-    .map((line, i) => `<text x="${width / 2}" y="${bodyStartY + i * bodyLineHeight}" text-anchor="middle" font-family="${FONT}" font-size="30" fill="${BRAND.colors.white}">${escapeXml(line)}</text>`)
-    .join('\n    ');
-
-  return `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-  ${fontDefs()}
-  <rect width="${width}" height="${height}" fill="${BRAND.colors.background}"/>
-
-  <!-- Icon -->
-  <text x="${width / 2}" y="180" text-anchor="middle" font-family="${FONT}" font-size="60" fill="${BRAND.colors.gold}" opacity="0.6">&#x25C6;</text>
-
-  ${titleSvg}
-  ${bodySvg}
-
-  <!-- Brand -->
-  <text x="${width / 2}" y="${height - 60}" text-anchor="middle" font-family="${FONT}" font-size="20" fill="${BRAND.colors.gray}" letter-spacing="3">${BRAND.name.toUpperCase()}</text>
-</svg>`;
-}
-
-function generateBeforeAfterSvg(beforeText: string, afterText: string): string {
-  const halfHeight = height / 2;
-  const beforeLines = wrapText(beforeText, 30);
-  const afterLines = wrapText(afterText, 30);
-  const lineHeight = 40;
-
-  const beforeStartY = (halfHeight - beforeLines.length * lineHeight) / 2 + lineHeight;
-  const afterStartY = halfHeight + (halfHeight - afterLines.length * lineHeight) / 2 + lineHeight;
-
-  const beforeSvg = beforeLines
-    .map((line, i) => `<text x="${width / 2}" y="${beforeStartY + i * lineHeight}" text-anchor="middle" font-family="${FONT}" font-size="32" fill="${BRAND.colors.gray}">${escapeXml(line)}</text>`)
-    .join('\n    ');
-
-  const afterSvg = afterLines
-    .map((line, i) => `<text x="${width / 2}" y="${afterStartY + i * lineHeight}" text-anchor="middle" font-family="${FONT}" font-size="32" fill="${BRAND.colors.gold}">${escapeXml(line)}</text>`)
-    .join('\n    ');
-
-  return `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-  ${fontDefs()}
-  <rect width="${width}" height="${height}" fill="${BRAND.colors.background}"/>
-
-  <!-- Before section -->
-  <text x="${width / 2}" y="80" text-anchor="middle" font-family="${FONT}" font-size="18" fill="${BRAND.colors.gray}" letter-spacing="4">ANTES</text>
-  ${beforeSvg}
-
-  <!-- Divider -->
-  <line x1="200" y1="${halfHeight}" x2="${width - 200}" y2="${halfHeight}" stroke="${BRAND.colors.gold}" stroke-width="1" opacity="0.4"/>
-
-  <!-- After section -->
-  <text x="${width / 2}" y="${halfHeight + 50}" text-anchor="middle" font-family="${FONT}" font-size="18" fill="${BRAND.colors.gold}" letter-spacing="4">DESPUES</text>
-  ${afterSvg}
-
-  <!-- Brand -->
-  <text x="${width / 2}" y="${height - 60}" text-anchor="middle" font-family="${FONT}" font-size="20" fill="${BRAND.colors.gray}" letter-spacing="3">${BRAND.name.toUpperCase()}</text>
-</svg>`;
+function beforeAfterTemplate(beforeText: string, afterText: string): SatoriNode {
+  return {
+    type: 'div',
+    props: {
+      style: {
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        backgroundColor: BRAND.colors.background,
+        fontFamily: FONT_FAMILY,
+      },
+      children: [
+        // Before section (top half)
+        {
+          type: 'div',
+          props: {
+            style: {
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              alignItems: 'center',
+              padding: '60px 80px',
+            },
+            children: [
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    color: BRAND.colors.gray,
+                    fontSize: 16,
+                    letterSpacing: 6,
+                    marginBottom: 30,
+                  },
+                  children: 'ANTES',
+                },
+              },
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    color: BRAND.colors.gray,
+                    fontSize: 32,
+                    textAlign: 'center',
+                    lineHeight: 1.5,
+                  },
+                  children: beforeText,
+                },
+              },
+            ],
+          },
+        },
+        // Divider
+        {
+          type: 'div',
+          props: {
+            style: {
+              width: '60%',
+              height: 1,
+              backgroundColor: BRAND.colors.gold,
+              opacity: 0.4,
+              alignSelf: 'center',
+            },
+          },
+        },
+        // After section (bottom half)
+        {
+          type: 'div',
+          props: {
+            style: {
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              alignItems: 'center',
+              padding: '60px 80px',
+            },
+            children: [
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    color: BRAND.colors.gold,
+                    fontSize: 16,
+                    letterSpacing: 6,
+                    marginBottom: 30,
+                  },
+                  children: 'DESPUES',
+                },
+              },
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    color: BRAND.colors.gold,
+                    fontSize: 32,
+                    textAlign: 'center',
+                    lineHeight: 1.5,
+                  },
+                  children: afterText,
+                },
+              },
+            ],
+          },
+        },
+        // Brand
+        {
+          type: 'div',
+          props: {
+            style: {
+              color: BRAND.colors.gray,
+              fontSize: 20,
+              position: 'absolute',
+              bottom: 60,
+              width: '100%',
+              display: 'flex',
+              justifyContent: 'center',
+              letterSpacing: 4,
+            },
+            children: BRAND.name.toUpperCase(),
+          },
+        },
+      ],
+    },
+  };
 }
 
 export async function generateImage(
   pillar: Pillar,
   content: { prompt_text?: string; title?: string; body?: string; before?: string; after?: string }
 ): Promise<string> {
-  let svg: string;
+  let markup: SatoriNode;
 
   switch (pillar) {
     case 'prompt_del_dia':
-      svg = generatePromptDelDiaSvg(content.prompt_text || 'Mi vida se expande cada dia. Esta es mi vida.');
+      markup = promptTemplate(
+        content.prompt_text || 'Mi vida se expande cada día. Esta es mi vida.'
+      );
       break;
     case 'ciencia':
-      svg = generateCienciaSvg(
+      markup = scienceTemplate(
         content.title || 'Neuroplasticidad',
-        content.body || 'Tu cerebro crea nuevas conexiones neuronales cada vez que repites una afirmacion con emocion.'
+        content.body || 'Tu cerebro crea nuevas conexiones neuronales cada vez que repites una afirmación con emoción.'
       );
       break;
     case 'before_after':
-      svg = generateBeforeAfterSvg(
-        content.before || 'Reacciono automaticamente a mis pensamientos sin cuestionarlos.',
-        content.after || 'Elijo conscientemente los pensamientos que programan mi dia. Esta es mi vida.'
+      markup = beforeAfterTemplate(
+        content.before || 'Reacciono automáticamente a mis pensamientos sin cuestionarlos.',
+        content.after || 'Elijo conscientemente los pensamientos que programan mi día. Esta es mi vida.'
       );
       break;
   }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const svg = await satori(markup as any, {
+    width,
+    height,
+    fonts: getFonts(),
+  });
 
   const imageBuffer = await sharp(Buffer.from(svg)).png().toBuffer();
 
